@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BOTKRU — Robot Control + Map + Video</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <style>
+    :root{
+      --sidebar: #0d1a40;
+      --accent: #4db8ff;
+      --card: #0f2255;
+      --sidebar-w: clamp(180px, 16vw, 260px);
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial;
+      background: #0b1536; color: #e6ecff;
+      display: grid;
+      grid-template-columns: var(--sidebar-w) 1fr;
+      grid-template-rows: auto 1fr;
+      grid-template-areas: "sidebar header" "sidebar main";
+      gap: 0;
+    }
+
+    /* ===== Sidebar ===== */
+    .sidebar {
+      grid-area: sidebar;
+      background: var(--sidebar);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: clamp(14px, 1.6vh, 20px);
+      padding: clamp(18px, 2.6vh, 28px) 14px;
+      border-right: 1px solid rgba(255,255,255,.08);
+    }
+    .logo { font-weight: 800; letter-spacing: .5px; color: #fff; margin-bottom: clamp(8px, 1vh, 14px); }
+
+    /* ===== Buttons (สี่เหลี่ยม) ===== */
+    .btn {
+      width: 92%;
+      height: clamp(68px, 9.5vh, 120px);
+      border-radius: 12px;
+      color: #fff;
+      font-size: clamp(16px, 2.4vh, 22px);
+      font-weight: 700;
+      display: grid; place-items: center;
+      cursor: pointer; user-select: none;
+      transition: transform .15s ease, opacity .2s ease, background .25s ease;
+      text-transform: uppercase;
+    }
+    .btn:hover { transform: translateY(-2px) scale(1.02); }
+    .btn:active { transform: translateY(0) scale(.98); }
+
+    .btn-ai { background: var(--accent); color: #041323; }
+    .btn-2  { background: #b19cd9; }
+    .btn-6  { background: #ffeb3b; color: #0b1536; }
+    .btn-8  { background: #ff6f61; }
+
+    /* เพิ่มช่องไฟให้ 4 ปุ่มบน */
+    .sidebar .btn:nth-of-type(-n+4){ margin-bottom: 22px; }
+
+    /* ปุ่มบ้าน: กลม ใหญ่ และ “ยกขึ้นสูงกว่าเดิม” */
+    .btn-home {
+      width: clamp(140px, 12vw, 220px);
+      height: clamp(140px, 12vw, 220px);
+      border-radius: 50%;
+      background: #ff3b3b;
+      color: #fff;
+      font-size: clamp(34px, 5.4vh, 64px);
+      margin-top: auto;
+      margin-bottom: clamp(32px, 10vh, 160px);
+      display: grid; place-items: center;
+    }
+
+    header {
+      grid-area: header; display: grid; grid-template-columns: 1fr; align-items: center;
+      gap: 16px; padding: 14px 18px; border-bottom: 1px solid rgba(255,255,255,.08);
+      background: #0e1b44; position: sticky; top: 0; z-index: 5;
+    }
+    .conn { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .conn input { background: #0b173d; color: #e6ecff; border: 1px solid rgba(255,255,255,.15); border-radius: 10px; padding: 10px 12px; min-width: 240px; outline: none; }
+    .conn button { background: #2dd4bf; border: none; color: #031025; padding: 10px 14px; border-radius: 10px; font-weight: 800; cursor: pointer; }
+
+    .pad { display:none !important; }
+    .ctl { background: #12245a; border-radius: 12px; padding: 8px; display: grid; grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(3, 56px); gap: 8px; }
+    .ctl button { border: none; border-radius: 10px; background: #1a2f72; color: #fff; font-weight: 700; cursor: pointer; }
+
+    main { grid-area: main; display: grid; grid-template-columns: 1.4fr .9fr; grid-template-rows: 1fr; gap: 14px; padding: 14px; }
+    #map { width: 100%; height: calc(100vh - 120px); background: #091233; border-radius: 14px; overflow: hidden; }
+
+    .card { background: var(--card); border: 1px solid rgba(255,255,255,.08); border-radius: 14px; overflow: hidden; display: grid; grid-template-rows: auto 1fr; }
+    .card h3 { margin: 0; padding: 12px 14px; font-size: 16px; letter-spacing: .3px; background: rgba(255,255,255,.05); border-bottom: 1px solid rgba(255,255,255,.08); }
+    .card .body { padding: 10px; }
+    .livewrap { display: grid; place-items: center; height: 100%; background: #050e2b; }
+    .livewrap img, .livewrap video { max-width: 100%; max-height: 100%; display: block; }
+    .mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .mini .kpi { background: #0c1a42; border: 1px solid rgba(255,255,255,.08); border-radius: 12px; padding: 10px; }
+    .kpi .label { font-size: 12px; opacity: .8; }
+    .kpi .val { font-size: 20px; font-weight: 800; }
+
+    /* ซ่อนกล่อง bind URL (ไม่จำเป็นสำหรับกล้อง Flask) */
+    .conn{display:none!important}
+
+    /* ===== มือถือ/จอเล็ก ===== */
+    @media (max-width: 920px){
+      body{
+        grid-template-columns: 1fr;
+        grid-template-rows: auto auto 1fr;
+        grid-template-areas: "header" "sidebar" "main";
+      }
+      .sidebar{
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-start;
+        gap: clamp(10px, 2vw, 16px);
+      }
+      .btn{
+        width: clamp(140px, 60vw, 420px);
+        height: clamp(64px, 9vh, 110px);
+        border-radius: 12px;
+      }
+      .btn-home{
+        width: clamp(140px, 38vw, 240px);
+        height: clamp(140px, 38vw, 240px);
+        border-radius: 50%;
+        margin-bottom: clamp(48px, 14vh, 180px);
+      }
+
+      main{ grid-template-columns: 1fr; }
+      #map{ height: 52vh; }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="logo">BOTKRU</div>
+    <div class="btn btn-ai" id="btnAI">AI</div>
+    <div class="btn btn-2"  id="btn2">2</div>
+    <div class="btn btn-6"  id="btn6">6</div>
+    <div class="btn btn-8"  id="btn8">8</div>
+    <div class="btn btn-home" id="btnHome">🏠</div>
+  </aside>
+
+  <header>
+    <div class="conn">
+      <strong>Raspberry Pi URL:</strong>
+      <input id="piBase" placeholder="http://192.168.1.50:5000" />
+      <button id="btnBind">Bind</button>
+      <span id="status" style="opacity:.8"></span>
+    </div>
+    <strong>BOTKRU Path + Live YOLO Camera</strong>
+  </header>
+
+  <main>
+    <div id="map" class="card"></div>
+
+    <section class="card">
+      <h3>Live Camera</h3>
+      <div class="body livewrap">
+        <!-- ใช้กล้องจาก Flask (อันที่ 2) -->
+        <img id="live" src="{{ url_for('video') }}" alt="live stream"/>
+      </div>
+      <div class="body mini">
+        <div class="kpi"><div class="label">Speed</div><div class="val" id="kpiSpeed">0</div></div>
+        <div class="kpi"><div class="label">Battery</div><div class="val" id="kpiBatt">–</div></div>
+        <div class="kpi"><div class="label">Ping</div><div class="val" id="kpiPing">–</div></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script>
+    /* ===================== CONFIG/STATE ===================== */
+    let PI_BASE = localStorage.getItem('pi_base') || '';
+    const statusEl = document.getElementById('status');
+    const inp      = document.getElementById('piBase');
+    const btnBind  = document.getElementById('btnBind');
+    if (inp) inp.value = PI_BASE;
+
+    function setStatus(msg){ if(statusEl) statusEl.textContent = msg; }
+    function setPiBase(url){
+      // สำหรับส่ง API route เท่านั้น (กล้องไม่เกี่ยวแล้ว)
+      PI_BASE = (url||'').replace(/\/$/, '');
+      try { localStorage.setItem('pi_base', PI_BASE); } catch {}
+      if (inp) inp.value = PI_BASE;
+    }
+    if (btnBind) btnBind.addEventListener('click', () => setPiBase((inp?.value||'').trim()));
+
+    async function postJSON(path, body){
+      // ถ้าไม่ตั้ง PI_BASE ให้ส่งไปที่ server ปัจจุบัน (Flask เดียวกัน)
+      const base = PI_BASE || location.origin;
+      try {
+        const t0 = performance.now();
+        const theFetch = await fetch(base + path, {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify(body||{})
+        });
+        const json = await theFetch.json().catch(()=>({ ok: theFetch.ok }));
+        const dt = Math.max(0, Math.round(performance.now()-t0));
+        const pingEl = document.getElementById('kpiPing');
+        if (pingEl) pingEl.textContent = dt + ' ms';
+        return json;
+      } catch(e){
+        setStatus('Error: ' + e.message);
+        return null;
+      }
+    }
+
+    /* ===================== ROUTES (จากไฟล์แรก) ===================== */
+    const ROUTE_AI = [
+      [13.53435655888873, 99.81774329463711],
+      [13.534317087769896, 99.81774337309274],
+      [13.534343270525458, 99.81749746492255],
+      [13.534059680424859, 99.81745086155],
+      [13.533917041541267, 99.81742522715165],
+      [13.533929241273048, 99.81721647115077],
+      [13.53384495220439,  99.81720734520539]
+    ];
+    const ROUTE_2 = [
+      [13.53435655888873, 99.81774329463711],
+      [13.534317087769896, 99.81774337309274],
+      [13.534343270525458, 99.81749746492255],
+      [13.534059680424859, 99.81745086155]
+    ];
+    const ROUTE_6 = [
+      [13.53435655888873, 99.81774329463711],
+      [13.534317087769896, 99.81774337309274],
+      [13.534343270525458, 99.81749746492255],
+      [13.534059680424859, 99.81745086155],
+      [13.53364038247169,  99.81737859267753],
+      [13.533629956155812, 99.81752830277945]
+    ];
+    const ROUTE_8 = [
+      [13.53435655888873, 99.81774329463711],
+      [13.534317087769896, 99.81774337309274],
+      [13.534343270525458, 99.81749746492255],
+      [13.534059680424859, 99.81745086155],
+      [13.533917041541267, 99.81742522715165],
+      [13.533929241273048, 99.81721647115077],
+      [13.533956456589454, 99.81688366931195],
+      [13.533581541134101, 99.81680946988476],
+      [13.53329468613089,  99.81678395226855]
+    ];
+    const ALL_ROUTES = [
+      { id: 'AI', route: ROUTE_AI, btnId: 'btnAI' },
+      { id: '2',  route: ROUTE_2,  btnId: 'btn2'  },
+      { id: '6',  route: ROUTE_6,  btnId: 'btn6'  },
+      { id: '8',  route: ROUTE_8,  btnId: 'btn8'  }
+    ];
+    const ROUTES_BY_ID = { AI: ROUTE_AI, 2: ROUTE_2, 6: ROUTE_6, 8: ROUTE_8 };
+
+    const SPEED_MPS = 10.0;
+    const FOLLOW   = true;
+
+    /* ===================== MAP ===================== */
+    const map = L.map('map').setView(ROUTE_AI[0], 19);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, attribution: '© OpenStreetMap' }).addTo(map);
+
+    const carIcon = L.icon({ iconUrl: 'https://cdn-icons-png.flaticon.com/512/744/744465.png', iconSize: [32, 32], iconAnchor: [16, 16] });
+    const car = L.marker(ROUTE_AI[0], { icon: carIcon }).addTo(map);
+
+    let polyline = null, moving = false, stopRequested = false, frameId = null;
+    let activeRouteId = null; const showingState = { AI:false, 2:false, 6:false, 8:false };
+    let headingVec = [0,0];
+
+    function toRad(d){ return d*Math.PI/180; }
+    function haversineMeters(a,b){ const R=6371000; const dLat=toRad(b[0]-a[0]); const dLng=toRad(b[1]-a[1]); const lat1=toRad(a[0]); const lat2=toRad(b[0]); const s=Math.sin(dLat/2)**2+Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLng/2)**2; return 2*R*Math.asin(Math.sqrt(s)); }
+    const lerpCoord=(a,b,t)=>[ a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t ];
+
+    function stopOnlyAnimation(){ stopRequested=true; moving=false; if(frameId){ cancelAnimationFrame(frameId); frameId=null; } }
+    function stopAndClear(){ stopOnlyAnimation(); if(polyline){ map.removeLayer(polyline); polyline=null; } }
+    function refreshButtonLabels(){
+      for (const {id, btnId} of ALL_ROUTES){
+        const btn = document.getElementById(btnId);
+        if(!btn) continue;
+        btn.textContent = showingState[id] ? 'Cancel' : id;
+      }
+    }
+
+    function moveAlongRoute(routeIn, onDone){
+      const ROUTE = routeIn.map(pt=>[pt[0],pt[1]]);
+      const cur = car.getLatLng(); const curLL=[cur.lat,cur.lng];
+      const EPS_M=0.2; if (ROUTE.length===0 || haversineMeters(curLL,ROUTE[0])>EPS_M) ROUTE.unshift(curLL);
+      if (ROUTE.length<2){ onDone&&onDone(); return; }
+
+      stopOnlyAnimation(); moving=true; stopRequested=false;
+      let segIdx=0, segStart=ROUTE[0], segEnd=ROUTE[1], segLen=haversineMeters(segStart,segEnd), segPos=0, lastTs=null;
+
+      function step(ts){ if(!lastTs) lastTs=ts; const dt=(ts-lastTs)/1000; lastTs=ts; let advance=SPEED_MPS*dt;
+        while(advance>0 && moving){
+          const remain=segLen-segPos;
+          if(advance<remain){ segPos+=advance; advance=0; }
+          else { advance-=remain; segIdx++;
+            if(segIdx>=ROUTE.length-1){
+              car.setLatLng(ROUTE[ROUTE.length-1]);
+              if(FOLLOW) map.panTo(ROUTE[ROUTE.length-1],{animate:true,duration:.25});
+              moving=false; frameId=null; onDone&&onDone(); return;
+            }
+            segStart=ROUTE[segIdx]; segEnd=ROUTE[segIdx+1]; segLen=haversineMeters(segStart,segEnd); segPos=0;
+          }
+        }
+        const t=segLen===0?1:segPos/segLen; const pos=lerpCoord(segStart,segEnd,t); car.setLatLng(pos);
+        const dx=segEnd[0]-segStart[0], dy=segEnd[1]-segStart[1]; headingVec=[dx,dy];
+        if(FOLLOW && (Math.floor(ts/200)%2===0)) map.panTo(pos,{animate:true,duration:.2});
+        if(!stopRequested && moving) frameId=requestAnimationFrame(step); else frameId=null;
+      }
+      frameId=requestAnimationFrame(step);
+    }
+
+    const SNAP_EPS_M = 2.0;
+    function buildGraphFromRoutes(){
+      const nodes=[]; const adj=[]; const edges=[];
+      function findOrAddNode(lat,lng){
+        for(let i=0;i<nodes.length;i++){ if(haversineMeters([lat,lng],[nodes[i].lat,nodes[i].lng])<=SNAP_EPS_M) return i; }
+        nodes.push({lat,lng}); adj.push([]); return nodes.length-1;
+      }
+      for (const {route} of ALL_ROUTES){
+        let prev=null;
+        for (const [lat,lng] of route){
+          const idx=findOrAddNode(lat,lng);
+          if(prev!==null && prev!==idx){
+            const w=haversineMeters([nodes[prev].lat,nodes[prev].lng],[nodes[idx].lat,nodes[idx].lng]);
+            adj[prev].push({v:idx,w}); adj[idx].push({v:prev,w}); edges.push({a:prev,b:idx});
+          }
+          prev=idx;
+        }
+      }
+      return {nodes,adj,edges};
+    }
+    function buildGraphFromSingleRoute(route) {
+      const nodes=[]; const adj=[]; const edges=[];
+      function findOrAddNode(lat,lng){
+        for(let i=0;i<nodes.length;i++){ if(haversineMeters([lat,lng],[nodes[i].lat,nodes[i].lng])<=SNAP_EPS_M) return i; }
+        nodes.push({lat,lng}); adj.push([]); return nodes.length-1;
+      }
+      let prev=null;
+      for (const [lat,lng] of route){
+        const idx=findOrAddNode(lat,lng);
+        if(prev!==null && prev!==idx){
+          const w=haversineMeters([nodes[prev].lat,nodes[prev].lng],[nodes[idx].lat,nodes[idx].lng]);
+          adj[prev].push({v:idx,w}); adj[idx].push({v:prev,w}); edges.push({a:prev,b:idx});
+        }
+        prev=idx;
+      }
+      return {nodes,adj,edges};
+    }
+    function projectPointOnSegment(A,B,P){
+      const ax=A.lat, ay=A.lng, bx=B.lat, by=B.lng, px=P[0], py=P[1];
+      const ABx=bx-ax, ABy=by-ay; const APx=px-ax, APy=py-ay;
+      const ab2=ABx*ABx + ABy*ABy; let t=ab2===0?0:(APx*ABx + APy*ABy)/ab2;
+      t=Math.max(0,Math.min(1,t)); return { t, S:{lat: ax+ABx*t, lng: ay+ABy*t} };
+    }
+    function snapToGraph(nodes,edges,curLL){
+      let best={d:Infinity,a:-1,b:-1,S:null,t:0};
+      for (const {a,b} of edges){
+        const A=nodes[a], B=nodes[b];
+        const {t,S}=projectPointOnSegment(A,B,curLL);
+        const d=haversineMeters([S.lat,S.lng],curLL);
+        if(d<best.d) best={d,a,b,S,t};
+      }
+      return best;
+    }
+    function nearestNodeIndices(nodes,coord,k=1){
+      const arr=nodes.map((n,i)=>({i,d:haversineMeters([n.lat,n.lng],coord)}));
+      arr.sort((a,b)=>a.d-b.d); return arr.slice(0,Math.min(k,arr.length)).map(o=>o.i);
+    }
+    function dijkstra(adj,N,startIdx,goalSet){
+      const INF=1e18; const dist=new Array(N).fill(INF); const prev=new Array(N).fill(-1); const used=new Array(N).fill(false);
+      dist[startIdx]=0;
+      for(let it=0; it<N; it++){
+        let u=-1,best=INF;
+        for(let i=0;i<N;i++) if(!used[i] && dist[i]<best){ best=dist[i]; u=i; }
+        if(u===-1) break; used[u]=true;
+        if(goalSet.has(u)){
+          const path=[]; for(let cur=u; cur!==-1; cur=prev[cur]) path.push(cur);
+          path.reverse(); return { pathIdx:path, end:u, distance:dist[u] };
+        }
+        for (const {v,w} of adj[u]){ if(dist[u]+w<dist[v]){ dist[v]=dist[u]+w; prev[v]=u; } }
+      }
+      return null;
+    }
+
+    function rerouteToRoute(targetRoute){
+      const {nodes,adj,edges}=buildGraphFromRoutes();
+      const cur = car.getLatLng(); const curLL=[cur.lat,cur.lng];
+      const EPS_DOT=1e-9; const hasHeading=Math.abs(headingVec[0])+Math.abs(headingVec[1])>1e-12;
+      function isForwardLL(pt){ if(!hasHeading) return true; const vx=pt[0]-curLL[0]; const vy=pt[1]-curLL[1]; const dot=vx*headingVec[0]+vy*headingVec[1]; return dot>=-EPS_DOT; }
+
+      const targetNodeIdx=[];
+      for (let i=0;i<targetRoute.length;i++){
+        const pt=targetRoute[i]; const dPt=haversineMeters(curLL,pt);
+        if(dPt>1.0 && isForwardLL(pt)) targetNodeIdx.push(nearestNodeIndices(nodes,pt,1)[0]);
+      }
+      if (targetNodeIdx.length===0){ for (let i=0;i<targetRoute.length;i++) targetNodeIdx.push(nearestNodeIndices(nodes,targetRoute[i],1)[0]); }
+      const goalSet=new Set(targetNodeIdx);
+
+      const snap=snapToGraph(nodes,edges,curLL);
+      const startIdx=nodes.length; nodes.push({lat:snap.S.lat,lng:snap.S.lng}); adj.push([]);
+      const distSA=haversineMeters([snap.S.lat,snap.S.lng],[nodes[snap.a].lat,nodes[snap.a].lng]);
+      const distSB=haversineMeters([snap.S.lat,snap.S.lng],[nodes[snap.b].lat,nodes[snap.b].lng]);
+      adj[startIdx].push({v:snap.a,w:distSA}); adj[startIdx].push({v:snap.b,w:distSB});
+      adj[snap.a].push({v:startIdx,w:distSA}); adj[snap.b].push({v:startIdx,w:distSB});
+
+      const result=dijkstra(adj,nodes.length,startIdx,goalSet); if(!result) return;
+      const joinPath=result.pathIdx.map(i=>[nodes[i].lat,nodes[i].lng]);
+
+      let k=0; const endNode=result.end;
+      for (let i=0;i<targetRoute.length;i++){
+        const idx=nearestNodeIndices(nodes,targetRoute[i],1)[0];
+        if(idx===endNode){ k=i; break; }
+      }
+      const remainOnRoute=targetRoute.slice(k);
+      const combined=joinPath.concat(remainOnRoute.slice(1));
+
+      if (polyline) map.removeLayer(polyline);
+      polyline=L.polyline(combined,{color:'lime',weight:4}).addTo(map);
+      map.fitBounds(polyline.getBounds(),{padding:[40,40]});
+      moveAlongRoute(combined);
+      sendRouteToPi(combined);
+    }
+
+    async function sendRouteToPi(route){
+      const payload = { route: route.map(([lat,lng])=>({lat,lng})) };
+      const res = await postJSON('/api/route', payload);
+      if(res && res.ok!==false){ setStatus('Route uploaded'); } else { setStatus('Route upload failed'); }
+    }
+
+    function setupButton(buttonId, routeId, ROUTE){
+      const btn=document.getElementById(buttonId);
+      if(!btn) return;
+      btn.addEventListener('click', ()=>{
+        if (activeRouteId===routeId && showingState[routeId]){
+          stopAndClear(); showingState[routeId]=false; activeRouteId=null; refreshButtonLabels(); return;
+        }
+        for (const key in showingState) showingState[key]=false;
+        showingState[routeId]=true; activeRouteId=routeId; refreshButtonLabels();
+        rerouteToRoute(ROUTE);
+      });
+    }
+    setupButton('btnAI','AI',ROUTE_AI);
+    setupButton('btn2','2',ROUTE_2);
+    setupButton('btn6','6',ROUTE_6);
+    setupButton('btn8','8',ROUTE_8);
+    refreshButtonLabels();
+
+    function isClose(A, B, meters=3){ return haversineMeters(A,B) <= meters; }
+
+    document.getElementById('btnHome').addEventListener('click', async ()=>{
+      stopAndClear();
+      for (const key in showingState) showingState[key]=false;
+      refreshButtonLabels();
+
+      const targetRouteId = activeRouteId || 'AI';
+      const targetRoute   = ROUTES_BY_ID[targetRouteId];
+      const HOME_COORD    = targetRoute[0];
+      activeRouteId = null;
+
+      const curLL=[car.getLatLng().lat, car.getLatLng().lng];
+      if (isClose(curLL, HOME_COORD, 1.5)){
+        car.setLatLng(HOME_COORD); map.setView(HOME_COORD, 19);
+        await sendRouteToPi([HOME_COORD]); return;
+      }
+
+      const {nodes,adj,edges}=buildGraphFromSingleRoute(targetRoute);
+      const homeIdx = nearestNodeIndices(nodes, HOME_COORD, 1)[0];
+      const goalSet = new Set([homeIdx]);
+
+      const snap=snapToGraph(nodes,edges,curLL);
+      const startIdx=nodes.length; nodes.push({lat:snap.S.lat,lng:snap.S.lng}); adj.push([]);
+      const distSA=haversineMeters([snap.S.lat,snap.S.lng],[nodes[snap.a].lat,nodes[snap.a].lng]);
+      const distSB=haversineMeters([snap.S.lat,snap.S.lng],[nodes[snap.b].lat,nodes[snap.b].lng]);
+      adj[startIdx].push({v:snap.a,w:distSA}); adj[startIdx].push({v:snap.b,w:distSB});
+      adj[snap.a].push({v:startIdx,w:distSA}); adj[snap.b].push({v:startIdx,w:distSB});
+
+      const result=dijkstra(adj,nodes.length,startIdx,goalSet);
+
+      if (!result || result.pathIdx.length<2){
+        const homeRoute=[curLL, HOME_COORD];
+        if(polyline) map.removeLayer(polyline);
+        polyline=L.polyline(homeRoute,{color:'red',weight:3,dashArray:'6,6'}).addTo(map);
+        map.fitBounds(polyline.getBounds(),{padding:[40,40]});
+        moveAlongRoute(homeRoute, ()=>{
+          if(polyline){ map.removeLayer(polyline); polyline=null; }
+          car.setLatLng(HOME_COORD); map.setView(HOME_COORD,19);
+        });
+        await sendRouteToPi(homeRoute);
+        return;
+      }
+
+      const pathLatLng = result.pathIdx.map(i=>[nodes[i].lat,nodes[i].lng]);
+      if(polyline) map.removeLayer(polyline);
+      polyline=L.polyline(pathLatLng,{color:'red',weight:4,dashArray:'8,6'}).addTo(map);
+      map.fitBounds(polyline.getBounds(),{padding:[40,40]});
+      moveAlongRoute(pathLatLng, ()=>{
+        if (polyline){ map.removeLayer(polyline); polyline=null; }
+        car.setLatLng(HOME_COORD);
+        map.setView(HOME_COORD,19);
+      });
+      await sendRouteToPi(pathLatLng);
+    });
+
+    // ตั้งค่า PI_BASE ให้เป็น server ปัจจุบัน (ดีฟอลต์)
+    setPiBase(PI_BASE || location.origin);
+  </script>
+</body>
+</html>
